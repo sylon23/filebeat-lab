@@ -1,0 +1,50 @@
+filebeat.inputs:
+  - type: filestream
+    id: test-log
+    paths:
+      - /usr/share/filebeat/input.log
+    clean_on_start: true
+    clean_inactive: 0
+    clean_removed: true
+    parsers:
+      - ndjson:
+          keys_under_root: true
+
+processors:
+  - script:
+      lang: javascript
+      id: convert_otel_timestamp
+      source: >
+        function process(event) {
+          var ts = event.Get("timestamp");
+          if (ts && Array.isArray(ts) && ts.length === 2) {
+            var seconds = ts[0];
+            var nanos = ts[1];
+            var date = new Date((seconds * 1000) + Math.floor(nanos / 1e6));
+            event.Put("timestamp", date.toISOString());
+            event.Put("otel_timestamp", true); // marker for OTEL logs
+          // } else if (ts) {
+          //   var date = new Date(ts);
+          //   if (!isNaN(date.getTime())) {
+          //     event.Put("timestamp", date.toISOString());
+          //  }
+          }
+        }
+
+  - timestamp:
+      field: "timestamp"
+      target_field: timestamp
+      ignore_missing: true
+      ignore_failure: true
+      layouts:
+        - '2006-01-02T15:04:05.999Z'
+      when.not:
+        has_fields: ['otel_timestamp']
+
+output.file:
+  path: "/usr/share/filebeat/output"
+  filename: "output"
+  codec.json:
+    pretty: true
+
+logging.level: info

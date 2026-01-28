@@ -1,0 +1,43 @@
+filebeat.inputs:
+  - type: filestream
+    id: test-log
+    enabled: true
+    paths:
+      - /logs/input.log
+    parsers:
+      - ndjson:
+          target: ""
+          add_error_key: true
+
+# PROCESSORS
+processors:
+
+  # Detect OTEL "timestamp": [sec, nanos] format and convert into @timestamp
+  - script:
+      lang: javascript
+      id: convert_otel_timestamp
+      source: >
+        function process(event) {
+          var ts = event.Get("timestamp");
+          if (ts && Array.isArray(ts) && ts.length === 2) {
+            var seconds = ts[0];
+            var nanos = ts[1];
+
+            // Convert to RFC3339
+            var date = new Date((seconds * 1000) + Math.floor(nanos / 1e6));
+            event.Put("@timestamp", date.toISOString());
+          }
+        }
+
+  # OPTIONAL: keep the array but also create a string version
+  - convert:
+      fields:
+        - {from: "@timestamp", to: "timestamp_readable", type: string}
+
+# OUTPUT TO LOCAL FILE
+output.file:
+  path: "/output"
+  filename: "processed"
+  codec.json:
+    pretty: true
+
